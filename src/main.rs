@@ -1,4 +1,4 @@
-use dominos::{Domino, Pip, Grid, PlacedDomino, Position, Orientation};
+use dominoes::{Domino, Pip, Grid, PlacedDomino, Position, Orientation};
 
 fn main() {
     println!("Starting Dominos");
