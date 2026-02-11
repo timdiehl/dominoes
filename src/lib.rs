@@ -18,6 +18,14 @@ impl Domino {
     pub fn new(first: Pip, second: Pip) -> Self {
         Self { first, second }
     }
+
+    pub fn value_sum(&self) -> u8 {
+        self.first as u8 + self.second as u8
+    }
+
+    pub fn is_double(&self) -> bool {
+        self.first == self.second
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +49,107 @@ pub struct PlacedDomino {
 
 pub struct Grid {
     pub placed_dominoes: Vec<PlacedDomino>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Player {
+    pub name: String,
+    pub hand: Vec<Domino>,
+}
+
+impl Player {
+    pub fn new<N: Into<String>>(name: N) -> Self {
+        Self { name: name.into(), hand: Vec::new() }
+    }
+}
+
+pub struct Game {
+    pub grid: Grid,
+    pub players: Vec<Player>,
+    pub boneyard: Vec<Domino>,
+    pub current_player: usize,
+}
+
+impl Game {
+    pub fn new<N: Into<String> + Clone>(player_names: Vec<N>) -> Self {
+        let mut players: Vec<Player> = player_names.into_iter().map(|n| Player::new(n)).collect();
+        let mut boneyard = Self::full_set();
+        // Shuffle
+        use rand::seq::SliceRandom;
+        let mut rng = rand::thread_rng();
+        boneyard.as_mut_slice().shuffle(&mut rng);
+
+        // Deal
+        let hand_size = if players.len() <= 2 { 7 } else { 5 };
+        for _ in 0..hand_size {
+            for p in &mut players {
+                if let Some(tile) = boneyard.pop() {
+                    p.hand.push(tile);
+                }
+            }
+        }
+
+        Self { grid: Grid::new(), players, boneyard, current_player: 0 }
+    }
+
+    fn full_set() -> Vec<Domino> {
+        let mut set = Vec::new();
+        let pips = [Pip::One, Pip::Two, Pip::Three, Pip::Four, Pip::Five, Pip::Six];
+        for (i, &a) in pips.iter().enumerate() {
+            for &b in &pips[i..] {
+                set.push(Domino::new(a, b));
+            }
+        }
+        set
+    }
+
+    pub fn start(&mut self) -> Result<(), String> {
+        // Find highest double in hands
+        let mut best_idx: Option<(usize, usize, Pip)> = None; // (player_index, hand_index, pip)
+        for (pi, p) in self.players.iter().enumerate() {
+            for (hi, d) in p.hand.iter().enumerate() {
+                if d.is_double() {
+                    let pip = d.first;
+                    match best_idx {
+                        None => best_idx = Some((pi, hi, pip)),
+                        Some((_, _, bp)) => {
+                            if (pip as u8) > (bp as u8) { best_idx = Some((pi, hi, pip)); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // If no double, choose highest sum domino
+        let chosen = if let Some((pi, hi, _)) = best_idx {
+            (pi, hi)
+        } else {
+            let mut alt: Option<(usize, usize, u8)> = None; // (player, hand, sum)
+            for (pi, p) in self.players.iter().enumerate() {
+                for (hi, d) in p.hand.iter().enumerate() {
+                    let s = d.value_sum();
+                    match alt {
+                        None => alt = Some((pi, hi, s)),
+                        Some((_, _, bs)) => if s > bs { alt = Some((pi, hi, s)); }
+                    }
+                }
+            }
+            match alt {
+                Some((pi, hi, _)) => (pi, hi),
+                None => return Err("No tiles to start the game".to_string()),
+            }
+        };
+
+        // Remove the chosen domino from player's hand and place it at origin
+        let (pi, hi) = chosen;
+        let tile = self.players[pi].hand.remove(hi);
+        let placed = PlacedDomino { domino: tile, pos: Position { x: 0, y: 0 }, orientation: Orientation::Horizontal };
+        // First placement is always allowed by Grid::place
+        self.grid.place(placed)?;
+        // Current player becomes next after the one who started
+        self.current_player = (pi + 1) % self.players.len();
+        Ok(())
+    }
 }
 
 impl Grid {
